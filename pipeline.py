@@ -1,5 +1,6 @@
 import operator
 import time
+import sys
 from typing import Annotated
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, START, END
@@ -13,16 +14,36 @@ def planner(state: State):
     print("Planner: splitting the task")
     return {}
 
+MAX_ATTEMPTS = 3
+
+def do_work(name, attempt):
+    if name == "analysis":
+        if "fail" in sys.argv:
+            raise TimeoutError("API timeout")
+        if "flaky" in sys.argv and attempt == 1:
+            raise TimeoutError("API timeout")
+    time.sleep(2)
+    return f"{name} findings"
+
 def make_worker(name):
     def worker(state: State):
-        time.sleep(2)  # pretend this is slow work
-        return {"results": [{"worker": name, "status": "success"}]}
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                output = do_work(name, attempt)
+                return {"results": [{"worker": name, "status": "success",
+                                     "output": output, "attempts": attempt}]}
+            except TimeoutError as error:
+                print(f"{name}: attempt {attempt} failed ({error})")
+                last_error = str(error)
+        return {"results": [{"worker": name, "status": "failed",
+                             "error": last_error, "attempts": MAX_ATTEMPTS}]}
     return worker
 
 def judge(state: State):
-    good = [r for r in state["results"] if r["status"] == "success"]
-    return {"verdict": f"{len(good)} of {len(state['results'])} workers succeeded"}
-
+    missing = [r["worker"] for r in state["results"] if r["status"] == "failed"]
+    if missing:
+        return {"verdict": f"INCOMPLETE: missing {', '.join(missing)}"}
+    return {"verdict": "COMPLETE"}
 graph = StateGraph(State)
 graph.add_node("planner", planner)
 graph.add_node("judge", judge)
