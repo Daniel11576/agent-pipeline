@@ -9,11 +9,7 @@ A multi-agent workflow built step by step with LangGraph, to learn state, orches
 - Three workers running in parallel
 - Failure handling: retries and honest partial results
 
-No AI model is used yet. The agents are plain Python functions, so the wiring can be tested first.
-
-## Planned
-
-- LLM-powered planner, workers and judge
+The agents are plain Python functions, so the wiring can be tested first.
 
 ## Run it (Windows, Python 3.12)
 ```powershell
@@ -29,3 +25,11 @@ python pipeline.py fail
 - Judging success by searching for a word is not really a guarantee.
 - Parallel workers writing to the same key need a reducer to combine their results.
 - Retries help with temporary faults, but need a limit so a permanent fault can't stall the pipeline.
+
+## Live mode
+`python pipeline.py live` uses Gemini for the planner, workers and judge's report. It needs `GEMINI_API_KEY` in a `.env` file.
+
+## Known limitations
+- COMPLETE means every worker returned, not that the task was achieved.
+- The planner can create subtasks that depend on each other, although workers run in parallel.
+- Workers cannot browse the web.
