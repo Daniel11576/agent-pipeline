@@ -19,8 +19,11 @@ def planner(state: State):
     subtasks = ["research", "analysis", "verification"]
     if "live" in sys.argv:
         try:
-            reply = ask_llm("Split this task into exactly 3 short, independent "
-                            f"subtasks, one per line, no numbering: {state['task']}")
+            reply = ask_llm(
+                "Split this task into exactly 3 short subtasks, one per line, "
+                "no numbering. Line 1: gather information. Line 2: analyse that "
+                "information. Line 3: check that information. Lines 2 and 3 "
+                f"must not depend on each other. Task: {state['task']}")
             lines = [line.strip() for line in reply.splitlines() if line.strip()]
             if len(lines) >= 3:
                 subtasks = lines[:3]
@@ -42,20 +45,24 @@ def do_work(name, attempt, subtask):
 
 def make_worker(name, index):
     def worker(state: State):
+        subtask = state["subtasks"][index]
+        earlier = [r["output"] for r in state["results"] if r["status"] == "success"]
+        if earlier:
+            subtask += f"\nEarlier findings: {earlier}"
+
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
-                output = do_work(name, attempt, state["subtasks"][index])
+                output = do_work(name, attempt, subtask)
                 return {"results": [{"worker": name, "status": "success",
                                      "output": output, "attempts": attempt}]}
             except TimeoutError as error:
                 print(f"{name}: attempt {attempt} failed ({error})")
                 last_error = str(error)
                 if "live" in sys.argv and attempt < MAX_ATTEMPTS:
-                    time.sleep(2 ** attempt)  # wait before retrying
+                    time.sleep(2 ** attempt)
         return {"results": [{"worker": name, "status": "failed",
                              "error": last_error, "attempts": MAX_ATTEMPTS}]}
     return worker
-
 def judge(state: State):
     missing = [r["worker"] for r in state["results"] if r["status"] == "failed"]
     verdict = "INCOMPLETE" if missing else "COMPLETE"
@@ -90,9 +97,11 @@ graph.add_edge(START, "planner")
 workers = ["research", "analysis", "verification"]
 for index, name in enumerate(workers):
     graph.add_node(name, make_worker(name, index))
-    graph.add_edge("planner", name)
 
-graph.add_edge(workers, "judge")  # wait for all three
+graph.add_edge("planner", "research")
+graph.add_edge("research", "analysis")
+graph.add_edge("research", "verification")
+graph.add_edge(["analysis", "verification"], "judge")
 graph.add_edge("judge", END)
 
 app = graph.compile()
