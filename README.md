@@ -33,3 +33,4 @@ python pipeline.py fail
 - COMPLETE means every worker returned, not that the task was achieved.
 - The planner can create subtasks that depend on each other, although workers run in parallel.
 - Workers cannot browse the web.
+- The model-based judge can overstate how well unverified results answer the task.

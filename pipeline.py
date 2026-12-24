@@ -50,7 +50,7 @@ def make_worker(name, index):
             except TimeoutError as error:
                 print(f"{name}: attempt {attempt} failed ({error})")
                 last_error = str(error)
-                if "live" in sys.argv:
+                if "live" in sys.argv and attempt < MAX_ATTEMPTS:
                     time.sleep(2 ** attempt)  # wait before retrying
         return {"results": [{"worker": name, "status": "failed",
                              "error": last_error, "attempts": MAX_ATTEMPTS}]}
@@ -58,17 +58,30 @@ def make_worker(name, index):
 
 def judge(state: State):
     missing = [r["worker"] for r in state["results"] if r["status"] == "failed"]
-    verdict = f"INCOMPLETE: missing {', '.join(missing)}" if missing else "COMPLETE"
+    verdict = "INCOMPLETE" if missing else "COMPLETE"
     report = ""
+
     if "live" in sys.argv:
         try:
-            report = ask_llm(f"Task: {state['task']}\nStatus: {verdict}\n"
-                             f"Results: {state['results']}\n"
-                             "Write a short final answer. State what is missing or unverified.")
+            reply = ask_llm(
+                f"Task: {state['task']}\nResults: {state['results']}\n"
+                "Do the results actually accomplish the task? On the first line "
+                "write only COMPLETE, PARTIAL or INCOMPLETE. Then write a short "
+                "answer stating what is missing or unverified.")
+            first, _, report = reply.strip().partition("\n")
+            first = first.strip(" *.").upper()
+            if first not in ("COMPLETE", "PARTIAL", "INCOMPLETE"):
+                first = "UNVERIFIED"
+            verdict = first
         except TimeoutError as error:
-            report = f"No report ({error})"
-    return {"verdict": verdict, "report": report}
+            verdict, report = "UNVERIFIED", f"No report ({error})"
 
+        if missing and verdict == "COMPLETE":
+            verdict = "PARTIAL"  # code overrules the model
+
+    if missing:
+        verdict += f" (missing: {', '.join(missing)})"
+    return {"verdict": verdict, "report": report.strip()}
 graph = StateGraph(State)
 graph.add_node("planner", planner)
 graph.add_node("judge", judge)
