@@ -3,13 +3,13 @@
 A multi-agent workflow built step by step with LangGraph, to learn state, orchestration and failure handling.
 
 ## What works today
+- Pipeline: planner → research → (analysis + verification in parallel) → judge
 - A shared state passed between nodes
-- A linear pipeline: planner → worker → judge
-- A simple rule-based judge that checks the worker's result
-- Three workers running in parallel
 - Failure handling: retries and honest partial results
+- Live mode: Gemini plans the subtasks, does the work and judges the result
+- Code checks for failed workers; the model judges quality
 
-The agents are plain Python functions, so the wiring can be tested first.
+By default the agents are simple test functions, so the wiring can be checked without using an API.
 
 ## Run it (Windows, Python 3.12)
 ```powershell
@@ -31,6 +31,5 @@ python pipeline.py fail
 
 ## Known limitations
 - COMPLETE means every worker returned, not that the task was achieved.
-- The planner can create subtasks that depend on each other, although workers run in parallel.
 - Workers cannot browse the web.
 - The model-based judge can overstate how well unverified results answer the task.
