@@ -5,6 +5,8 @@ from typing import Annotated
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, START, END
 from llm import ask_llm
+from langgraph.types import interrupt, Command
+from langgraph.checkpoint.memory import InMemorySaver
 
 MAX_ATTEMPTS = 3
 
@@ -94,6 +96,15 @@ def judge(state: State):
     if missing:
         verdict += f" (missing: {', '.join(missing)})"
     return {"verdict": verdict, "report": report.strip()}
+
+def review(state: State):
+    if "review" not in sys.argv:
+        return {}
+    choice = interrupt(state["subtasks"])  # pause here
+    return {} if choice == "y" else {"verdict": "CANCELLED"}
+
+def after_review(state: State):
+    return END if state.get("verdict") == "CANCELLED" else "research"
 graph = StateGraph(State)
 graph.add_node("planner", planner)
 graph.add_node("judge", judge)
@@ -103,20 +114,28 @@ workers = ["research", "analysis", "verification"]
 for index, name in enumerate(workers):
     graph.add_node(name, make_worker(name, index))
 
-graph.add_edge("planner", "research")
+graph.add_node("review", review)
+graph.add_edge("planner", "review")
+graph.add_conditional_edges("review", after_review, ["research", END])
 graph.add_edge("research", "analysis")
 graph.add_edge("research", "verification")
 graph.add_edge(["analysis", "verification"], "judge")
 graph.add_edge("judge", END)
 
-app = graph.compile()
+app = graph.compile(checkpointer=InMemorySaver())
+config = {"configurable": {"thread_id": "1"}}
 start = time.time()
-final = app.invoke({"task": "compare Python courses", "results": []})
+final = app.invoke({"task": "compare Python courses", "results": []}, config)
+
+while "__interrupt__" in final:
+    print("\nProposed subtasks:", final["__interrupt__"][0].value)
+    choice = input("Approve? (y/n): ").strip().lower()
+    final = app.invoke(Command(resume=choice), config)
 
 print(f"\nSubtasks: {final['subtasks']}")
 for r in final["results"]:
     print(f"{r['worker']}: {r['status']} after {r['attempts']} attempt(s)")
 print(f"Verdict: {final['verdict']}")
-if final["report"]:
+if final.get("report"):
     print(f"\n{final['report']}")
 print(f"Took {time.time() - start:.1f} seconds")
