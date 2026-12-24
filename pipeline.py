@@ -45,6 +45,11 @@ def do_work(name, attempt, subtask):
 
 def make_worker(name, index):
     def worker(state: State):
+        if name != "research" and not any(
+                r["worker"] == "research" and r["status"] == "success"
+                for r in state["results"]):
+            return {"results": [{"worker": name, "status": "skipped",
+                                 "error": "no research findings", "attempts": 0}]}
         subtask = state["subtasks"][index]
         earlier = [r["output"] for r in state["results"] if r["status"] == "success"]
         if earlier:
@@ -64,7 +69,7 @@ def make_worker(name, index):
                              "error": last_error, "attempts": MAX_ATTEMPTS}]}
     return worker
 def judge(state: State):
-    missing = [r["worker"] for r in state["results"] if r["status"] == "failed"]
+    missing = [r["worker"] for r in state["results"] if r["status"] != "success"]
     verdict = "INCOMPLETE" if missing else "COMPLETE"
     report = ""
 
